@@ -2,11 +2,14 @@ package com.voidscape.displaycast.controller
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -16,7 +19,10 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -28,6 +34,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -57,15 +66,24 @@ fun InstanceScreen(url: String, onBack: () -> Unit, onMove: (String) -> Unit) {
     val inst = hub.instances.collectAsState().value.find { it.url == url }
     val st = inst?.state
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    val accent = MaterialTheme.colorScheme.primary
     Column {
-        Bar(inst?.name ?: url, onBack)
+        Bar(inst?.name ?: url, onBack, url.removePrefix("http://")) {
+            if (st != null) Row(Modifier.background(On.copy(alpha = .12f), CircleShape).padding(10.dp, 4.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+                Dot(On, false, 6.dp); Text("Live", color = On, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
         if (st == null) {
             Dim(inst?.conn?.error ?: "Connecting…", Modifier.padding(24.dp))
             return
         }
-        PrimaryScrollableTabRow(tab, edgePadding = 8.dp) {
-            listOf("Displays", "Presets", "Schedule", "Layouts", "Feeds", "Settings").forEachIndexed { i, t -> Tab(tab == i, { tab = i }, text = { Text(t) }) }
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp), Arrangement.spacedBy(20.dp)) {
+            listOf("Displays", "Presets", "Schedule", "Layouts", "Feeds", "Settings").forEachIndexed { i, t ->
+                Text(t, Modifier.selectable(tab == i) { tab = i }.drawBehind { if (tab == i) drawRect(accent, Offset(0f, size.height - 2.dp.toPx())) }.padding(vertical = 12.dp),
+                    color = if (tab == i) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = if (tab == i) FontWeight.SemiBold else FontWeight.Normal)
+            }
         }
+        Line()
         LazyColumn(contentPadding = list, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             when (tab) {
                 0 -> displays(url, st)
@@ -82,10 +100,11 @@ fun InstanceScreen(url: String, onBack: () -> Unit, onMove: (String) -> Unit) {
 private fun LazyListScope.displays(url: String, s: State) {
     item {
         val hub = LocalHub.current
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button({ hub.act(url, "show") }) { Text("Show all") }
-            OutlinedButton({ hub.act(url, "hide") }) { Text("Hide all") }
-            OutlinedButton({ hub.act(url, "identify") }) { Text("Identify") }
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+            Btn("Show all") { hub.act(url, "show") }
+            Btn("Hide all") { hub.act(url, "hide") }
+            Spacer(Modifier.weight(1f))
+            Btn("Identify", Icons.Outlined.Info) { hub.act(url, "identify") }
         }
     }
     items(s.screens, key = { it.id }) { DisplayCard(url, s, it) }
@@ -99,26 +118,31 @@ fun DisplayCard(url: String, s: State, d: Display) {
     val rects = s.layouts[st.layout] ?: listOf(listOf(0f, 0f, 1f, 1f))
     var slot by remember { mutableStateOf<Int?>(null) }
     val put = { field: String, v: Any? -> hub.putScreen(url, d.id, field to v) }
-    OutlinedCard(border = BorderStroke(1.dp, if (st.visible) On.copy(alpha = .6f) else MaterialTheme.colorScheme.outlineVariant)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+    val c = MaterialTheme.colorScheme
+    Group(padding = PaddingValues(16.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(32.dp).background(c.surfaceContainerHighest, RoundedCornerShape(9.dp)), Alignment.Center) { Meta("D${s.screens.indexOf(d) + 1}", color = c.onSurface) }
                 Column(Modifier.weight(1f)) {
-                    Text(d.id, style = MaterialTheme.typography.titleMedium)
-                    Dim("${d.width}×${d.height}${if (d.primary) " · Primary" else ""}")
+                    Text(d.id, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Meta("${d.width}×${d.height}${if (d.primary) " · PRIMARY" else ""}")
                 }
-                Text(if (st.visible) "Live" else "Hidden", Modifier.padding(end = 8.dp), color = if (st.visible) On else MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.labelLarge)
-                Switch(st.visible, { hub.act(url, "screens/${enc(d.id)}/${if (it) "show" else "hide"}") })
+                Sw(st.visible) { hub.act(url, "screens/${enc(d.id)}/${if (it) "show" else "hide"}") }
             }
             Preview(url, d, rects) { slot = it }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                s.layouts.keys.forEach { l -> FilterChip(st.layout == l, { put("layout", l) }, { Text(layoutName(l)) }) }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                s.layouts.forEach { (l, r) -> LayoutIcon(r, st.layout == l, layoutName(l)) { put("layout", l) } }
+                Dim(layoutName(st.layout), Modifier.padding(start = 4.dp))
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton({ put("muted", !st.muted) }) { Icon(if (st.muted) Icons.Default.VolumeOff else Icons.Default.VolumeUp, if (st.muted) "Unmute" else "Mute") }
+            Line()
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(c.surfaceContainerHighest).clickable(onClickLabel = if (st.muted) "Unmute" else "Mute") { put("muted", !st.muted) }, Alignment.Center) {
+                    Icon(if (st.muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp, null, Modifier.size(18.dp), if (st.muted) c.error else c.onSurface)
+                }
                 var vol by remember(st.volume) { mutableFloatStateOf(st.volume) }
-                Slider(vol, { vol = it }, Modifier.weight(1f), onValueChangeFinished = { put("volume", vol) })
-                Text("${(vol * 100).roundToInt()}%", Modifier.width(48.dp), textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                Slider(vol, { vol = it }, Modifier.weight(1f), onValueChangeFinished = { put("volume", vol) },
+                    colors = SliderDefaults.colors(thumbColor = c.onSurface, activeTrackColor = c.onSurface, inactiveTrackColor = c.outline))
+                Meta("${(vol * 100).roundToInt()}%", Modifier.width(36.dp), c.onSurface)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Pick("Audio from", rects.indices.map { i -> i to "Slot ${i + 1}" + (st.sources.getOrNull(i)?.let { " · ${feed(it)}" } ?: "") }, st.audioSlot, Modifier.weight(1f)) { put("audioSlot", it) }
@@ -131,20 +155,33 @@ fun DisplayCard(url: String, s: State, d: Display) {
     slot?.let { SlotSheet(url, s, d, it) { slot = null } }
 }
 
+/** A layout drawn as a tiny screen of its slots. */
+@Composable
+fun LayoutIcon(rects: List<List<Float>>, selected: Boolean, label: String, onClick: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val ink = if (selected) c.primary else c.outline
+    BoxWithConstraints(
+        Modifier.size(44.dp, 30.dp).clip(RoundedCornerShape(7.dp)).background(c.background).border(1.dp, if (selected) c.primary else c.outlineVariant, RoundedCornerShape(7.dp))
+            .selectable(selected, role = Role.RadioButton, onClick = onClick).semantics { contentDescription = label }.padding(3.dp)
+    ) {
+        rects.forEach { (x, y, w, h) -> Box(Modifier.offset(maxWidth * x, maxHeight * y).size(maxWidth * w, maxHeight * h).padding(1.dp).background(ink, RoundedCornerShape(2.dp))) }
+    }
+}
+
 /** The display's layout with each slot's source, thumbnail and signal; tapping a slot opens its options. */
 @Composable
 fun Preview(url: String, d: Display, rects: List<List<Float>>, onSlot: (Int) -> Unit) {
     val st = d.state
     val shadow = TextStyle(color = Color.White, fontSize = 11.sp, shadow = Shadow(Color.Black, blurRadius = 4f))
-    BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(16 / 9f).clip(RoundedCornerShape(10.dp)).background(Color(0xFF0B0D10)).padding(3.dp)) {
+    BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(16 / 9f).clip(RoundedCornerShape(10.dp)).background(Color(0xFF050506)).padding(3.dp)) {
         rects.forEachIndexed { i, (x, y, w, h) ->
             val src = st.sources.getOrNull(i)
             val sig = d.signal?.getOrNull(i)
             val shape = RoundedCornerShape(6.dp)
             Box(
                 Modifier.offset(maxWidth * x, maxHeight * y).size(maxWidth * w, maxHeight * h).padding(2.dp).clip(shape)
-                    .background(if (src != null) tint(src) else Color(0xFF111317))
-                    .border(1.dp, if (src != null) Color(0xFF2E3540) else Color(0xFF3A404A), shape).clickable { onSlot(i) }
+                    .background(if (src != null) tint(src) else Color(0xFF121317))
+                    .border(1.dp, if (i == st.audioSlot && !st.muted) MaterialTheme.colorScheme.primary else Color(0xFF2A2D33), shape).clickable { onSlot(i) }
             ) {
                 if (src == null) Text("+ ${i + 1}", Modifier.align(Alignment.Center), color = Color(0xFF8A93A0), fontSize = 12.sp)
                 else {
@@ -177,19 +214,15 @@ fun SlotSheet(url: String, s: State, d: Display, i: Int, onClose: () -> Unit) {
         LazyColumn(contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("${d.id} · Slot ${i + 1}", style = MaterialTheme.typography.titleLarge)
+                    Text("${d.id} · Slot ${i + 1}", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                     var label by remember { mutableStateOf(st.names.getOrNull(i) ?: "") }
                     OutlinedTextField(label, { label = it }, Modifier.fillMaxWidth(), label = { Text("Label") }, singleLine = true,
                         placeholder = { Text(src?.let(::feed) ?: "Shown instead of the source name") },
                         trailingIcon = { IconButton({ hub.setSlot(url, d, "names", i, label.trim().ifEmpty { null }) }) { Icon(Icons.Default.Check, "Save label") } })
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         val fill = st.fill.getOrElse(i) { false }
-                        SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
-                            listOf("Fit", "Fill").forEachIndexed { n, t ->
-                                SegmentedButton((n == 1) == fill, { hub.setSlot(url, d, "fill", i, n == 1) }, SegmentedButtonDefaults.itemShape(n, 2)) { Text(t) }
-                            }
-                        }
-                        if (i != st.audioSlot) TextButton({ hub.putScreen(url, d.id, "audioSlot" to i) }) { Text("Use its audio") }
+                        Box(Modifier.weight(1f)) { Segments(listOf("Fit", "Fill"), if (fill) 1 else 0) { n -> hub.setSlot(url, d, "fill", i, n == 1) } }
+                        if (i != st.audioSlot) TextButton({ hub.putScreen(url, d.id, "audioSlot" to i) }) { Text("Use its audio", color = MaterialTheme.colorScheme.onSurface) }
                     }
                     Heading("Source")
                 }
@@ -221,21 +254,21 @@ fun Presets(url: String, s: State) {
         Dim("Switch every display at once.")
         if (s.presets.isEmpty()) Dim("No presets saved yet.")
         s.presets.forEach { p ->
-            Card {
+            Group {
                 Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(p, Modifier.weight(1f))
-                    Button({ hub.act(url, "presets/${enc(p)}/apply") }) { Text("Apply") }
+                    Btn("Apply", solid = true) { hub.act(url, "presets/${enc(p)}/apply") }
                     IconButton({ hub.act(url, "presets/${enc(p)}", "DELETE") }) { Icon(Icons.Default.Delete, "Delete $p") }
                 }
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(name, { name = it }, Modifier.weight(1f), placeholder = { Text("Name this setup…") }, singleLine = true)
-            Button({ hub.act(url, "presets/${enc(name.trim())}") { name = "" } }, enabled = name.isNotBlank()) { Text("Save current") }
+            Btn("Save current", enabled = name.isNotBlank()) { hub.act(url, "presets/${enc(name.trim())}") { name = "" } }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedButton({ exporter.launch("displaycast-presets.json") }) { Text("Export") }
-            OutlinedButton({ importer.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }) { Text("Import") }
+            Btn("Export", Icons.Default.Upload) { exporter.launch("displaycast-presets.json") }
+            Btn("Import", Icons.Default.Download) { importer.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }
             Dim("Presets and custom layouts")
         }
     }
@@ -249,9 +282,9 @@ fun Schedule(url: String, s: State) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Dim("Recall presets automatically.")
         s.schedule.forEachIndexed { i, e ->
-            Card {
+            Group {
                 Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(e.time, fontWeight = FontWeight.Bold)
+                    Text(e.time, fontFamily = Mono, fontWeight = FontWeight.Medium)
                     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                         Text(e.preset + if (e.preset in s.presets) "" else " (missing)")
                         Dim(dayText(e.days))
@@ -267,15 +300,15 @@ fun Schedule(url: String, s: State) {
         var picking by remember { mutableStateOf(false) }
         Heading("Add")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedButton({ picking = true }) { Icon(Icons.Default.Schedule, null); Text(" $time") }
+            Btn(time, Icons.Default.Schedule) { picking = true }
             Pick("Preset", s.presets.map { it to it }, preset, Modifier.weight(1f)) { preset = it }
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            dayNames.forEachIndexed { i, n -> FilterChip(i in days, { days = if (i in days) days - i else days + i }, { Text(n) }) }
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            dayNames.forEachIndexed { i, n -> Chip(n.take(2), i in days, Modifier.weight(1f)) { days = if (i in days) days - i else days + i } }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Dim("No days selected means every day.", Modifier.weight(1f))
-            Button({ set(s.schedule + ScheduleEntry(time, preset.takeIf { it in s.presets } ?: s.presets.first(), days.sorted())) }) { Text("Add") }
+            Btn("Add", solid = true) { set(s.schedule + ScheduleEntry(time, preset.takeIf { it in s.presets } ?: s.presets.first(), days.sorted())) }
         }
         if (picking) {
             val tp = rememberTimePickerState(time.take(2).toInt(), time.takeLast(2).toInt(), true)
@@ -295,7 +328,7 @@ fun Layouts(url: String, s: State) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Dim("Your own slot arrangements.")
         s.layouts.filterKeys { it !in layoutNames }.forEach { (l, rects) ->
-            Card {
+            Group {
                 Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(l, Modifier.weight(1f))
                     Dim("${rects.size} slots")
@@ -310,8 +343,9 @@ fun Layouts(url: String, s: State) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(name, { name = it }, Modifier.weight(1f), placeholder = { Text("Layout name…") }, singleLine = true)
             TextButton({ draft = emptyList(); name = "" }) { Text("Clear") }
-            Button({ hub.act(url, "layouts/${enc(name.trim())}", "PUT", j(draft)) { draft = emptyList(); name = "" } },
-                enabled = name.isNotBlank() && draft.isNotEmpty() && name.trim() !in layoutNames) { Text("Save") }
+            Btn("Save", solid = true, enabled = name.isNotBlank() && draft.isNotEmpty() && name.trim() !in layoutNames) {
+                hub.act(url, "layouts/${enc(name.trim())}", "PUT", j(draft)) { draft = emptyList(); name = "" }
+            }
         }
     }
 }
@@ -326,7 +360,7 @@ fun LayoutBoard(rects: List<List<Float>>, onChange: (List<List<Float>>) -> Unit)
     val accent = MaterialTheme.colorScheme.primary
     fun box(a: Offset, b: Offset) = listOf(min(a.x, b.x), min(a.y, b.y), abs(b.x - a.x), abs(b.y - a.y)).map { (it * 10000).roundToInt() / 10000f }
     BoxWithConstraints(
-        Modifier.fillMaxWidth().aspectRatio(16 / 9f).clip(RoundedCornerShape(8.dp)).background(Color(0xFF0B0D10)).border(1.dp, grid, RoundedCornerShape(8.dp))
+        Modifier.fillMaxWidth().aspectRatio(16 / 9f).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.background).border(1.dp, grid, RoundedCornerShape(8.dp))
             .drawBehind {
                 for (n in 1 until 12) {
                     drawLine(grid, Offset(size.width * n / 12, 0f), Offset(size.width * n / 12, size.height))
@@ -358,7 +392,7 @@ fun LayoutBoard(rects: List<List<Float>>, onChange: (List<List<Float>>) -> Unit)
                 Modifier.offset(maxWidth * x, maxHeight * y).size(maxWidth * w, maxHeight * h).padding(1.dp)
                     .background(accent.copy(alpha = .2f), RoundedCornerShape(4.dp)).border(2.dp, accent, RoundedCornerShape(4.dp)),
                 contentAlignment = Alignment.Center,
-            ) { Text("${i + 1}", fontWeight = FontWeight.Bold, color = Color.White) }
+            ) { Text("${i + 1}", fontFamily = Mono, fontWeight = FontWeight.Bold, color = accent) }
         }
     }
 }
@@ -395,10 +429,9 @@ fun ServerSettings(url: String, s: State, onMove: (String) -> Unit) {
         Toggle("Discoverable on the local network", discovery) { discovery = it }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Dim("A new port or password takes effect straight away; this app follows it.", Modifier.weight(1f))
-            Button({ hub.saveSettings(url, name, port.toInt(), password, clear, discovery) { onMove(it) }; password = "" },
-                enabled = port.toIntOrNull() in 1..65535) { Text("Save") }
+            Btn("Save", solid = true, enabled = port.toIntOrNull() in 1..65535) { hub.saveSettings(url, name, port.toInt(), password, clear, discovery) { onMove(it) }; password = "" }
         }
-        HorizontalDivider()
+        Line()
         Toggle("Run at Windows startup", s.runAtStartup) { hub.act(url, "settings", "PUT", obj("runAtStartup" to it)) }
     }
 }
