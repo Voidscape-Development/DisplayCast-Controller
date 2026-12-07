@@ -9,6 +9,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -16,30 +18,37 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -49,8 +58,23 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 val LocalHub = staticCompositionLocalOf<Hub> { error("No hub") }
-val Palette = listOf(0xFF2563EB, 0xFF10B981, 0xFFEF4444, 0xFFF59E0B, 0xFF8B5CF6, 0xFFEC4899, 0xFF14B8A6, 0xFF6366F1, 0xFFEAB308, 0xFF475569).map(::Color)
-val On = Color(0xFF10B981)
+val Palette = listOf(0xFF5B8CFF, 0xFF3FCF8E, 0xFFF2555A, 0xFFF5A524, 0xFF9B7BFF, 0xFFF06AB0, 0xFF2EC4C4, 0xFF7C83FF, 0xFFE8C547, 0xFF9AA1AC).map(::Color)
+val On = Color(0xFF3FCF8E)
+val Mono = FontFamily.Monospace
+private val Shape = Shapes(RoundedCornerShape(10.dp), RoundedCornerShape(10.dp), RoundedCornerShape(14.dp), RoundedCornerShape(18.dp), RoundedCornerShape(24.dp))
+
+/** The "quiet console" palette: a flat ground, groups set off by hairlines rather than elevation. */
+private fun scheme(dark: Boolean, accent: Color) = if (dark) darkColorScheme(
+    primary = accent, onPrimary = Color.White, background = Color(0xFF0B0C0E), surface = Color(0xFF0B0C0E), onSurface = Color(0xFFEDEEF0),
+    onBackground = Color(0xFFEDEEF0), onSurfaceVariant = Color(0xFF8B9099), surfaceContainerLowest = Color(0xFF050506), surfaceContainerLow = Color(0xFF111215),
+    surfaceContainer = Color(0xFF121317), surfaceContainerHigh = Color(0xFF17191D), surfaceContainerHighest = Color(0xFF24272D), outline = Color(0xFF2A2D33),
+    outlineVariant = Color(0xFF1F2227), secondaryContainer = Color(0xFF24272D), onSecondaryContainer = Color(0xFFEDEEF0), error = Color(0xFFF2555A),
+) else lightColorScheme(
+    primary = accent, onPrimary = Color.White, background = Color(0xFFF6F6F7), surface = Color(0xFFF6F6F7), onSurface = Color(0xFF111215),
+    onBackground = Color(0xFF111215), onSurfaceVariant = Color(0xFF63676F), surfaceContainerLowest = Color(0xFFE9EAEC), surfaceContainerLow = Color.White,
+    surfaceContainer = Color.White, surfaceContainerHigh = Color.White, surfaceContainerHighest = Color(0xFFECEDF0), outline = Color(0xFFD5D7DC),
+    outlineVariant = Color(0xFFE4E5E9), secondaryContainer = Color(0xFFECEDF0), onSecondaryContainer = Color(0xFF111215), error = Color(0xFFD93036),
+)
 
 class MainActivity : ComponentActivity() {
     private val hub: Hub by viewModels()
@@ -68,19 +92,11 @@ fun Root() {
     val prefs = LocalHub.current.store.collectAsState().value.prefs
     val dark = when (prefs.theme) { 1 -> true; 2 -> false; else -> isSystemInDarkTheme() }
     val ctx = LocalContext.current
-    val accent = Palette[prefs.accent]
-    val scheme = when {
-        prefs.dynamic && Build.VERSION.SDK_INT >= 31 -> if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
-        dark -> darkColorScheme(
-            primary = accent, onPrimary = Color.White, background = Color(0xFF0E1013), surface = Color(0xFF0E1013),
-            surfaceContainerLowest = Color(0xFF0B0D10), surfaceContainerLow = Color(0xFF13161A), surfaceContainer = Color(0xFF171A1F),
-            surfaceContainerHigh = Color(0xFF1C2026), surfaceContainerHighest = Color(0xFF22262D), outlineVariant = Color(0xFF2F343D),
-        )
-        else -> lightColorScheme(primary = accent, onPrimary = Color.White)
-    }
+    val base = scheme(dark, Palette[prefs.accent.coerceIn(Palette.indices)])
+    val colors = if (prefs.dynamic && Build.VERSION.SDK_INT >= 31) base.copy(primary = (if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)).primary) else base
     val view = LocalView.current
     SideEffect { view.keepScreenOn = prefs.keepOn }
-    MaterialTheme(scheme) { Surface { Main() } }
+    MaterialTheme(colors, Shape) { Surface { Main() } }
 }
 
 @Composable
@@ -94,9 +110,23 @@ fun Main() {
     Scaffold(
         snackbarHost = { SnackbarHost(snack) },
         bottomBar = {
-            if (open == null) NavigationBar {
-                listOf("Boards" to Icons.Default.GridView, "DisplayCasts" to Icons.Default.Tv, "Settings" to Icons.Default.Settings)
-                    .forEachIndexed { i, (t, icon) -> NavigationBarItem(tab == i, { tab = i }, { Icon(icon, null) }, label = { Text(t) }) }
+            val c = MaterialTheme.colorScheme
+            val pill = RoundedCornerShape(22.dp)
+            if (open == null) Row(
+                Modifier.navigationBarsPadding().padding(24.dp, 4.dp, 24.dp, 16.dp).fillMaxWidth().height(64.dp).shadow(16.dp, pill)
+                    .background(c.surfaceContainer, pill).border(1.dp, c.outlineVariant, pill).padding(horizontal = 8.dp),
+                Arrangement.SpaceAround, Alignment.CenterVertically,
+            ) {
+                listOf("Boards" to Icons.Default.GridView, "DisplayCasts" to Icons.Default.Tv, "Settings" to Icons.Default.Tune).forEachIndexed { i, (t, icon) ->
+                    Row(
+                        Modifier.height(44.dp).clip(RoundedCornerShape(14.dp)).background(if (tab == i) c.surfaceContainerHighest else Color.Transparent)
+                            .selectable(tab == i) { tab = i }.padding(horizontal = 16.dp).animateContentSize(),
+                        Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
+                    ) {
+                        Icon(icon, t, Modifier.size(20.dp), if (tab == i) c.primary else c.onSurfaceVariant)
+                        if (tab == i) Text(t, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
             }
         },
     ) { pad ->
@@ -113,44 +143,137 @@ fun Main() {
 
 // Shared pieces
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** A screen's header: a large title, or with [onBack] a smaller one over [sub]; [over] is a small caption above. */
 @Composable
-fun Bar(title: String, onBack: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}) = TopAppBar(
-    title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-    navigationIcon = { onBack?.let { IconButton(it) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } } },
-    actions = actions,
-    windowInsets = WindowInsets(0),
-)
+fun Bar(title: String, onBack: (() -> Unit)? = null, sub: String? = null, over: String? = null, actions: @Composable RowScope.() -> Unit = {}) = Row(
+    Modifier.fillMaxWidth().padding(start = if (onBack != null) 8.dp else 20.dp, end = 20.dp, top = 16.dp, bottom = 12.dp),
+    Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
+) {
+    onBack?.let { IconButton(it) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Back", Modifier.size(28.dp)) } }
+    Column(Modifier.weight(1f)) {
+        over?.let { Caps(it) }
+        Text(title, fontSize = if (onBack != null) 22.sp else 28.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-.5).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        sub?.let { Meta(it) }
+    }
+    actions()
+}
+
+/** A flat button: neutral and outlined, or [solid] in the text color. */
+@Composable
+fun Btn(text: String, icon: ImageVector? = null, solid: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(10.dp)
+    Row(
+        Modifier.height(40.dp).alpha(if (enabled) 1f else .4f).clip(shape).background(if (solid) c.onSurface else c.surfaceContainer)
+            .border(1.dp, if (solid) c.onSurface else c.outline, shape).clickable(enabled, role = Role.Button, onClick = onClick).padding(horizontal = 14.dp),
+        Arrangement.spacedBy(6.dp), Alignment.CenterVertically,
+    ) {
+        val ink = if (solid) c.background else c.onSurface
+        icon?.let { Icon(it, null, Modifier.size(17.dp), ink) }
+        Text(text, color = ink, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+    }
+}
+
+@Composable
+fun IconBtn(icon: ImageVector, label: String, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(12.dp)
+    Box(
+        Modifier.size(40.dp).clip(shape).background(MaterialTheme.colorScheme.surfaceContainer).border(1.dp, MaterialTheme.colorScheme.outline, shape)
+            .clickable(onClickLabel = label, role = Role.Button, onClick = onClick),
+        Alignment.Center,
+    ) { Icon(icon, label, Modifier.size(19.dp)) }
+}
+
+/** A pill that is filled in the text color while [selected]. */
+@Composable
+fun Chip(text: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(10.dp)
+    Box(
+        modifier.height(38.dp).clip(shape).background(if (selected) c.onSurface else Color.Transparent).border(1.dp, if (selected) c.onSurface else c.outline, shape)
+            .selectable(selected, onClick = onClick).padding(horizontal = 14.dp),
+        Alignment.CenterStart,
+    ) { Text(text, color = if (selected) c.background else c.onSurface, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+}
+
+/** Options side by side in a recessed track, the selected one raised. */
+@Composable
+fun Segments(options: List<String>, selected: Int, onPick: (Int) -> Unit) = Row(
+    Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background, RoundedCornerShape(12.dp)).padding(3.dp), Arrangement.spacedBy(4.dp),
+) {
+    options.forEachIndexed { i, t ->
+        Box(
+            Modifier.weight(1f).height(36.dp).clip(RoundedCornerShape(9.dp)).background(if (i == selected) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent)
+                .selectable(i == selected) { onPick(i) },
+            Alignment.Center,
+        ) { Text(t, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = if (i == selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
+}
+
+/** A raised group set off by a hairline, in place of a card. */
+@Composable
+fun Group(modifier: Modifier = Modifier, padding: PaddingValues = PaddingValues(), content: @Composable ColumnScope.() -> Unit) {
+    val shape = RoundedCornerShape(16.dp)
+    Column(modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surfaceContainer).border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape).padding(padding), content = content)
+}
+
+@Composable
+fun Line() = HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+@Composable
+fun Sw(on: Boolean, onChange: (Boolean) -> Unit) {
+    val x by animateDpAsState(if (on) 18.dp else 0.dp)
+    Box(Modifier.size(44.dp, 26.dp).clip(CircleShape).background(if (on) On else MaterialTheme.colorScheme.outline).toggleable(on, role = Role.Switch, onValueChange = onChange).padding(3.dp)) {
+        Box(Modifier.offset(x).size(20.dp).background(Color.White, CircleShape))
+    }
+}
 
 @Composable
 fun Toggle(label: String, value: Boolean, onChange: (Boolean) -> Unit) = Row(
-    Modifier.fillMaxWidth().clickable { onChange(!value) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically,
+    Modifier.fillMaxWidth().heightIn(min = 50.dp).clickable { onChange(!value) }, verticalAlignment = Alignment.CenterVertically,
 ) {
-    Text(label, Modifier.weight(1f))
-    Switch(value, onChange)
+    Text(label, Modifier.weight(1f), fontSize = 15.sp)
+    Sw(value, onChange)
 }
 
 /** A read-only field that picks one of [options] from a menu. */
 @Composable
 fun <T> Pick(label: String, options: List<Pair<T, String>>, selected: T, modifier: Modifier = Modifier, onPick: (T) -> Unit) {
     var open by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(12.dp)
     Box(modifier) {
-        OutlinedTextField(
-            options.firstOrNull { it.first == selected }?.second ?: selected?.toString() ?: "", {}, Modifier.fillMaxWidth(),
-            readOnly = true, singleLine = true, label = { Text(label) }, trailingIcon = { Icon(Icons.Default.ArrowDropDown, null) },
-        )
-        Box(Modifier.matchParentSize().clickable { open = true })
+        Row(
+            Modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.background).border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+                .clickable { open = true }.padding(12.dp, 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Dim(label)
+                Text(options.firstOrNull { it.first == selected }?.second ?: selected?.toString() ?: "", fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Icon(Icons.Default.UnfoldMore, null, Modifier.size(16.dp), MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         DropdownMenu(open, { open = false }) {
             options.forEach { (v, t) -> DropdownMenuItem({ Text(t) }, { open = false; onPick(v) }) }
         }
     }
 }
 
+/** A small monospaced, uppercase caption over a section. */
 @Composable
-fun Heading(text: String) = Text(text, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp))
+fun Caps(text: String, modifier: Modifier = Modifier) =
+    Text(text.uppercase(), modifier, fontFamily = Mono, fontSize = 11.sp, letterSpacing = 1.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 @Composable
-fun Dim(text: String, modifier: Modifier = Modifier) = Text(text, modifier, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+fun Heading(text: String) = Caps(text, Modifier.padding(start = 4.dp, top = 16.dp))
+
+/** Technical detail (addresses, resolutions) in a monospaced face. */
+@Composable
+fun Meta(text: String, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) =
+    Text(text, modifier, fontFamily = Mono, fontSize = 11.sp, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+
+@Composable
+fun Dim(text: String, modifier: Modifier = Modifier) = Text(text, modifier, fontSize = 12.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 @Composable
 fun Tag(source: String) {
@@ -173,11 +296,11 @@ fun Thumb(url: String, source: String, modifier: Modifier = Modifier, fill: Bool
 }
 
 @Composable
-fun Swatches(selected: Int, onPick: (Int) -> Unit) = FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+fun Swatches(selected: Int, onPick: (Int) -> Unit) = FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
     Palette.forEachIndexed { i, c ->
         Box(
-            Modifier.size(34.dp).clip(CircleShape).background(c)
-                .border(if (i == selected) 3.dp else 0.dp, MaterialTheme.colorScheme.onSurface, CircleShape).clickable { onPick(i) }
+            Modifier.size(40.dp).clip(CircleShape).border(2.dp, if (i == selected) c else Color.Transparent, CircleShape)
+                .selectable(i == selected) { onPick(i) }.padding(5.dp).background(c, CircleShape)
         )
     }
 }
@@ -193,11 +316,19 @@ fun Instances(onOpen: (String) -> Unit) {
     var editing by remember { mutableStateOf<Instance?>(null) }
     val list = all.filter { prefs.showHidden || it.saved?.hidden != true }
     Column {
-        Bar("DisplayCasts") { IconButton({ adding = true }) { Icon(Icons.Default.Add, "Add by IP") } }
-        if (list.isEmpty()) Dim("Looking for DisplayCasts on this network… Make sure this phone is on the same network, or add one by IP with +.", Modifier.padding(24.dp))
-        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(list, key = { it.url }) { i ->
-                InstanceRow(i, onOpen = { if (i.conn?.error == "Wrong password") editing = i else onOpen(i.url) }, onEdit = { editing = i })
+        Bar("DisplayCasts") { Btn("Add by IP", Icons.Default.Add) { adding = true } }
+        if (list.isEmpty()) Dim("Looking for DisplayCasts on this network… Make sure this phone is on the same network, or add one by IP.", Modifier.padding(24.dp))
+        LazyColumn(contentPadding = PaddingValues(20.dp, 0.dp, 20.dp, 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            list.groupBy { it.saved?.favorite == true }.toSortedMap(reverseOrder()).forEach { (fav, group) ->
+                if (list.any { it.saved?.favorite == true }) item { Heading(if (fav) "Favorites" else "Others") }
+                item {
+                    Group {
+                        group.forEachIndexed { n, i ->
+                            if (n > 0) Line()
+                            InstanceRow(i, onOpen = { if (i.conn?.error == "Wrong password") editing = i else onOpen(i.url) }, onEdit = { editing = i })
+                        }
+                    }
+                }
             }
         }
     }
@@ -206,29 +337,38 @@ fun Instances(onOpen: (String) -> Unit) {
 }
 
 @Composable
+fun Dot(color: Color, glow: Boolean = true, size: Dp = 8.dp) = Box(
+    Modifier.size(size).drawBehind { if (glow) drawCircle(color.copy(alpha = .3f), this.size.minDimension) }.background(color, CircleShape)
+)
+
+@Composable
 fun InstanceRow(i: Instance, onOpen: () -> Unit, onEdit: () -> Unit) {
-    val hub = LocalHub.current
     val st = i.state
-    Card(onOpen, Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(10.dp).background(if (st != null) On else if (i.conn?.error != null) Color(0xFFEF4444) else Color.Gray, CircleShape))
-            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                Text(i.name + if (i.saved?.hidden == true) " (hidden)" else "", style = MaterialTheme.typography.titleMedium)
-                Dim(
-                    when {
-                        st != null -> "${st.screens.count { it.state.visible }} of ${st.screens.size} displays live"
-                        i.conn?.error != null -> i.conn.error
-                        else -> "Connecting…"
-                    } + " · " + i.url.removePrefix("http://")
-                )
-            }
-            IconButton({ hub.save(i.url) { it.copy(favorite = !it.favorite) } }) {
-                Icon(if (i.saved?.favorite == true) Icons.Default.Star else Icons.Default.StarBorder, "Favorite")
-            }
-            IconButton(onEdit) { Icon(Icons.Default.MoreVert, "Options") }
+    val locked = i.conn?.error == "Wrong password"
+    Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(start = 16.dp, top = 10.dp, bottom = 10.dp, end = 4.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+        Dot(when { st != null -> On; locked -> Color(0xFFF5A524); i.conn?.error != null -> MaterialTheme.colorScheme.error; else -> MaterialTheme.colorScheme.outline }, st != null)
+        Column(Modifier.weight(1f)) {
+            Text(i.name + if (i.saved?.hidden == true) " (hidden)" else "", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Meta(
+                when {
+                    st != null -> "${st.screens.count { it.state.visible }}/${st.screens.size} live"
+                    locked -> "Password needed"
+                    else -> i.conn?.error ?: "Connecting…"
+                } + " · " + i.url.removePrefix("http://").removeSuffix(":8080"),
+                color = if (locked) Color(0xFFD48A0C) else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
+        st?.screens?.take(6)?.let { Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) { it.forEach { d -> Screen(d.state.visible) } } }
+        IconButton(onEdit) { Icon(Icons.Default.MoreVert, "Options", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }
+
+/** One display as a tiny screen: filled while live. */
+@Composable
+fun Screen(live: Boolean) = Box(
+    Modifier.size(14.dp, 10.dp).clip(RoundedCornerShape(2.dp)).background(if (live) On else Color.Transparent)
+        .border(1.dp, if (live) On else MaterialTheme.colorScheme.outline, RoundedCornerShape(2.dp))
+)
 
 @Composable
 fun AddDialog(onClose: () -> Unit) {
@@ -296,32 +436,34 @@ fun AppSettings() {
         uri?.let { hub.export(it) { json.encodeToString(Backup(hub.store.value.boards)) } }
     }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { hub.import(it, hub::importBoards) } }
+    val rows = PaddingValues(14.dp, 4.dp)
     Column {
         Bar("Settings")
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp, 0.dp, 20.dp, 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Heading("Appearance")
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                listOf("System", "Dark", "Light").forEachIndexed { i, t ->
-                    SegmentedButton(p.theme == i, { hub.prefs { it.copy(theme = i) } }, SegmentedButtonDefaults.itemShape(i, 3)) { Text(t) }
+            Group(padding = rows) {
+                Box(Modifier.padding(vertical = 10.dp)) { Segments(listOf("System", "Dark", "Light"), p.theme) { i -> hub.prefs { it.copy(theme = i) } } }
+                if (!p.dynamic || Build.VERSION.SDK_INT < 31) {
+                    Line()
+                    Text("Accent", Modifier.padding(top = 14.dp, bottom = 8.dp), fontSize = 15.sp)
+                    Box(Modifier.padding(bottom = 10.dp)) { Swatches(p.accent) { i -> hub.prefs { it.copy(accent = i) } } }
                 }
+                if (Build.VERSION.SDK_INT >= 31) { Line(); Toggle("Use wallpaper colors", p.dynamic) { v -> hub.prefs { it.copy(dynamic = v) } } }
             }
-            if (Build.VERSION.SDK_INT >= 31) Toggle("Use wallpaper colors", p.dynamic) { v -> hub.prefs { it.copy(dynamic = v) } }
-            if (!p.dynamic || Build.VERSION.SDK_INT < 31) {
-                Dim("Accent color")
-                Swatches(p.accent) { i -> hub.prefs { it.copy(accent = i) } }
+            Heading("Display")
+            Group(padding = rows) {
+                Toggle("Source thumbnails", p.thumbs) { v -> hub.prefs { it.copy(thumbs = v) } }
+                Line(); Toggle("Show hidden DisplayCasts", p.showHidden) { v -> hub.prefs { it.copy(showHidden = v) } }
+                Line(); Toggle("Vibrate on key press", p.haptics) { v -> hub.prefs { it.copy(haptics = v) } }
+                Line(); Toggle("Keep the screen on", p.keepOn) { v -> hub.prefs { it.copy(keepOn = v) } }
             }
-            Toggle("Show source thumbnails", p.thumbs) { v -> hub.prefs { it.copy(thumbs = v) } }
-            Toggle("Show hidden DisplayCasts", p.showHidden) { v -> hub.prefs { it.copy(showHidden = v) } }
-            Heading("Behavior")
-            Toggle("Vibrate on key press", p.haptics) { v -> hub.prefs { it.copy(haptics = v) } }
-            Toggle("Keep the screen on", p.keepOn) { v -> hub.prefs { it.copy(keepOn = v) } }
             Heading("Boards")
-            Dim("Back up your boards, or move them to another phone. Importing replaces boards with the same name.")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton({ exporter.launch("displaycast-boards.json") }) { Text("Export") }
-                OutlinedButton({ importer.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }) { Text("Import") }
+                Btn("Export", Icons.Default.Upload) { exporter.launch("displaycast-boards.json") }
+                Btn("Import", Icons.Default.Download) { importer.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }
             }
-            Dim("DisplayCast Controller ${BuildConfig.VERSION_NAME}", Modifier.padding(top = 16.dp))
+            Dim("Back up your boards, or move them to another phone. Importing replaces boards with the same name.")
+            Meta("DisplayCast Controller ${BuildConfig.VERSION_NAME}", Modifier.padding(top = 16.dp))
         }
     }
 }
