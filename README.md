@@ -3,8 +3,8 @@
 An Android app for controlling [DisplayCast](https://github.com/Voidscape-Development/DisplayCast) instances from a phone or
 tablet, with boards of your own keys for the actions you use most.
 
-- **Finds DisplayCasts on its own**: listens for the instances' LAN announcements (UDP multicast `239.255.68.67:5368`)
-  and follows the *Other DisplayCasts* each one lists, so instances on other subnets show up too. Add any other by IP
+- **Finds DisplayCasts on its own**: listens for the instances' LAN announcements (UDP multicast `239.255.68.67:5368`),
+  scans its own subnet on port 8080 for networks that drop multicast to Wi-Fi, and follows the *Other DisplayCasts* each one lists, so instances on other subnets show up too. Add any other by IP
   (`192.168.1.20`, or `host:port` if not on 8080). Passwords, favorites and hidden instances are kept per instance.
 - **Live**: every instance's state streams in over its event stream, so the app follows changes made anywhere else.
 - **Full control of each display**: show/hide, layout, the source in each slot (with thumbnails and signal), slot labels,
