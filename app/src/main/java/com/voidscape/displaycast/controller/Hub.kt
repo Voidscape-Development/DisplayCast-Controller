@@ -62,6 +62,7 @@ class Hub(app: Application) : AndroidViewModel(app) {
     /** Discovery and the event streams; runs while the app is in the foreground. */
     suspend fun run() = coroutineScope {
         launch { beacons(getApplication()).collect { (u, n) -> seen(u, n) } }
+        launch { while (true) { scan(getApplication()).forEach { (u, n) -> seen(u, n) }; delay(30_000) } }
         try {
             while (true) {
                 val want = instances.value.map { it.url }.toSet()
@@ -81,7 +82,10 @@ class Hub(app: Application) : AndroidViewModel(app) {
             seen(u, st.name)
             st.peers.forEach { seen(it.url, it.name) } // reaches instances multicast can't (other subnets)
             if (store.value.instances.any { it.url == u && it.name != st.name }) save(u) { it.copy(name = st.name) }
-        }.onFailure { e -> conns.update { it + (u to Conn(null, e.message ?: "Unreachable")) } }
+        }.onFailure { e ->
+            conns.update { it + (u to Conn(null, e.message ?: "Unreachable")) }
+            if (e is ApiError && e.message == "Wrong password") seen(u, found.value[u]?.first ?: u) // reachable: keep it listed to unlock
+        }
     }
 
     /** Drops the stream so it reconnects with the current password. */

@@ -1,9 +1,13 @@
 package com.voidscape.displaycast.controller
 
 import android.content.Context
+import android.net.ConnectivityManager
 import android.net.wifi.WifiManager
 import android.util.Base64
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -21,6 +25,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import java.io.IOException
 import java.net.DatagramPacket
 import java.net.HttpURLConnection
+import java.net.Inet4Address
 import java.net.InetSocketAddress
 import java.net.MulticastSocket
 import java.net.NetworkInterface
@@ -133,7 +138,7 @@ fun beacons(ctx: Context): Flow<Pair<String, String>> = channelFlow {
             if (System.currentTimeMillis() - joined > 30_000) { // re-join so newly connected networks are picked up
                 joined = System.currentTimeMillis()
                 NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
-                    .filter { runCatching { it.isUp && it.supportsMulticast() && !it.isLoopback }.getOrDefault(false) }
+                    .filter { runCatching { it.isUp && !it.isLoopback }.getOrDefault(false) } // supportsMulticast() is unreliable on Android
                     .forEach { runCatching { sock.joinGroup(group, it) } } // already joined
             }
             val p = DatagramPacket(buf, buf.size)
@@ -142,4 +147,28 @@ fun beacons(ctx: Context): Flow<Pair<String, String>> = channelFlow {
         }
     }
     try { awaitCancellation() } finally { sock?.close(); lock.release() }
+}
+
+/**
+ * (url, name) of each DisplayCast on port 8080 in the phone's /24, for networks that drop multicast to Wi-Fi clients.
+ * A password-protected one answers 401 with the DisplayCast realm and is named by its address until unlocked.
+ */
+suspend fun scan(ctx: Context): List<Pair<String, String>> = coroutineScope {
+    val cm = ctx.getSystemService(ConnectivityManager::class.java)
+    cm.getLinkProperties(cm.activeNetwork)?.linkAddresses.orEmpty().map { it.address }
+        .filter { it is Inet4Address && it.isSiteLocalAddress }
+        .flatMap { a -> (1..254).map { "${a.hostAddress!!.substringBeforeLast('.')}.$it" } }
+        .map { ip -> async(Dispatchers.IO) { runCatching { probe(ip) }.getOrNull() } }.awaitAll().filterNotNull()
+}
+
+private fun probe(ip: String): Pair<String, String>? = (URL("http://$ip:8080/api/state").openConnection() as HttpURLConnection).run {
+    connectTimeout = 500
+    readTimeout = 2000
+    try {
+        when (responseCode) {
+            200 -> json.decodeFromString<State>(inputStream.bufferedReader().readText()).takeIf { it.screens.isNotEmpty() }?.name
+            401 -> ip.takeIf { getHeaderField("WWW-Authenticate")?.contains("DisplayCast") == true }
+            else -> null
+        }?.let { "http://$ip:8080" to it.ifEmpty { ip } }
+    } finally { disconnect() }
 }
