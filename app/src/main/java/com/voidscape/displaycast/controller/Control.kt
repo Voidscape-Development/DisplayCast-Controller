@@ -34,6 +34,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -45,6 +46,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.serialization.json.encodeToJsonElement
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -278,13 +281,15 @@ fun Presets(url: String, s: State) {
 @Composable
 fun Schedule(url: String, s: State) {
     val hub = LocalHub.current
+    val h24 = android.text.format.DateFormat.is24HourFormat(LocalContext.current)
+    val show = { t: String -> if (h24) t else LocalTime.parse(t).format(DateTimeFormatter.ofPattern("h:mm a")) }
     val set = { list: List<ScheduleEntry> -> hub.act(url, "schedule", "PUT", json.encodeToJsonElement(list.sortedBy { it.time })) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Dim("Recall presets automatically.")
         s.schedule.forEachIndexed { i, e ->
             Group {
                 Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(e.time, fontFamily = Mono, fontWeight = FontWeight.Medium)
+                    Text(show(e.time), fontFamily = Mono, fontWeight = FontWeight.Medium)
                     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                         Text(e.preset + if (e.preset in s.presets) "" else " (missing)")
                         Dim(dayText(e.days))
@@ -300,7 +305,7 @@ fun Schedule(url: String, s: State) {
         var picking by remember { mutableStateOf(false) }
         Heading("Add")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Btn(time, Icons.Default.Schedule) { picking = true }
+            Btn(show(time), Icons.Default.Schedule) { picking = true }
             Pick("Preset", s.presets.map { it to it }, preset, Modifier.weight(1f)) { preset = it }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -311,7 +316,7 @@ fun Schedule(url: String, s: State) {
             Btn("Add", solid = true) { set(s.schedule + ScheduleEntry(time, preset.takeIf { it in s.presets } ?: s.presets.first(), days.sorted())) }
         }
         if (picking) {
-            val tp = rememberTimePickerState(time.take(2).toInt(), time.takeLast(2).toInt(), true)
+            val tp = rememberTimePickerState(time.take(2).toInt(), time.takeLast(2).toInt(), h24)
             AlertDialog({ picking = false },
                 confirmButton = { TextButton({ time = "%02d:%02d".format(tp.hour, tp.minute); picking = false }) { Text("OK") } },
                 dismissButton = { TextButton({ picking = false }) { Text("Cancel") } },
