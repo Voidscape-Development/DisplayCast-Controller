@@ -2,6 +2,7 @@ package com.voidscape.displaycast.controller
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.wifi.WifiManager
 import android.util.Base64
 import kotlinx.coroutines.Dispatchers
@@ -32,6 +33,7 @@ import java.net.NetworkInterface
 import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.URLEncoder
+import java.nio.ByteBuffer
 import kotlin.coroutines.cancellation.CancellationException
 
 val json = Json { ignoreUnknownKeys = true; coerceInputValues = true; encodeDefaults = true }
@@ -138,7 +140,8 @@ fun beacons(ctx: Context): Flow<Pair<String, String>> = channelFlow {
             if (System.currentTimeMillis() - joined > 30_000) { // re-join so newly connected networks are picked up
                 joined = System.currentTimeMillis()
                 NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
-                    .filter { runCatching { it.isUp && !it.isLoopback }.getOrDefault(false) } // supportsMulticast() is unreliable on Android
+                    // supportsMulticast() is unreliable on Android; a socket holds 20 memberships, so don't spend them on IPv6-only (cellular) interfaces
+                    .filter { runCatching { it.isUp && !it.isLoopback && it.inetAddresses.asSequence().any { a -> a is Inet4Address } }.getOrDefault(false) }
                     .forEach { runCatching { sock.joinGroup(group, it) } } // already joined
             }
             val p = DatagramPacket(buf, buf.size)
@@ -150,14 +153,21 @@ fun beacons(ctx: Context): Flow<Pair<String, String>> = channelFlow {
 }
 
 /**
- * (url, name) of each DisplayCast on port 8080 in the phone's /24, for networks that drop multicast to Wi-Fi clients.
+ * (url, name) of each DisplayCast on port 8080 in the phone's Wi-Fi or Ethernet subnets (at most the 1022 addresses
+ * around its own), for networks that drop multicast to Wi-Fi clients. Read from those networks rather than the active
+ * one, which is the VPN or mobile data when a VPN is on or the Wi-Fi has no internet.
  * A password-protected one answers 401 with the DisplayCast realm and is named by its address until unlocked.
  */
 suspend fun scan(ctx: Context): List<Pair<String, String>> = coroutineScope {
     val cm = ctx.getSystemService(ConnectivityManager::class.java)
-    cm.getLinkProperties(cm.activeNetwork)?.linkAddresses.orEmpty().map { it.address }
-        .filter { it is Inet4Address && it.isSiteLocalAddress }
-        .flatMap { a -> (1..254).map { "${a.hostAddress!!.substringBeforeLast('.')}.$it" } }
+    @Suppress("DEPRECATION") cm.allNetworks
+        .filter { n -> cm.getNetworkCapabilities(n)?.run { hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) } == true }
+        .flatMap { cm.getLinkProperties(it)?.linkAddresses.orEmpty() }.filter { it.address is Inet4Address }
+        .flatMap { a ->
+            val bits = 32 - a.prefixLength.coerceIn(22, 30)
+            val net = ByteBuffer.wrap(a.address.address).int ushr bits shl bits
+            (1 until (1 shl bits) - 1).map { h -> (net + h).let { "${it ushr 24}.${it shr 16 and 255}.${it shr 8 and 255}.${it and 255}" } }
+        }.distinct()
         .map { ip -> async(Dispatchers.IO) { runCatching { probe(ip) }.getOrNull() } }.awaitAll().filterNotNull()
 }
 
