@@ -148,6 +148,7 @@ class Hub(app: Application) : AndroidViewModel(app) {
                 Kind.Mute -> act(u, screen, "PUT", obj("muted" to !d.muted))
                 Kind.Preset -> act(u, "presets/${enc(k.preset)}/apply")
                 Kind.Identify -> act(u, "identify")
+                Kind.Restart -> act(u, "restart")
             }
         } catch (e: Exception) {
             messages.tryEmit("${name(u)}: ${e.message}")

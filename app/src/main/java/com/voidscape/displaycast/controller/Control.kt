@@ -424,6 +424,7 @@ fun ServerSettings(url: String, s: State, onMove: (String) -> Unit) {
     var password by remember { mutableStateOf("") }
     var clear by remember { mutableStateOf(false) }
     var discovery by remember(set.discovery) { mutableStateOf(set.discovery) }
+    var restart by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Name") }, placeholder = { Text(s.name) }, singleLine = true)
         OutlinedTextField(port, { port = it.filter(Char::isDigit) }, Modifier.fillMaxWidth(), label = { Text("Port") }, singleLine = true,
@@ -438,5 +439,11 @@ fun ServerSettings(url: String, s: State, onMove: (String) -> Unit) {
         }
         Line()
         Toggle("Run at Windows startup", s.runAtStartup) { hub.act(url, "settings", "PUT", obj("runAtStartup" to it)) }
+        Line()
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Dim("Force restart closes everything on the PC without saving.", Modifier.weight(1f))
+            Btn("Restart PC", Icons.Default.RestartAlt) { restart = true }
+        }
     }
+    if (restart) RestartDialog(url) { restart = false }
 }

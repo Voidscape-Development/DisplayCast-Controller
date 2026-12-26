@@ -42,6 +42,7 @@ fun Boards() {
     var edit by rememberSaveable { mutableStateOf(false) }
     var key by remember { mutableStateOf<Key?>(null) }
     var options by remember { mutableStateOf(false) }
+    var restart by remember { mutableStateOf<String?>(null) }
     Column {
         Bar(board.name, over = "Board") {
             IconBtn(Icons.Default.Tune, "Board options") { options = true }
@@ -60,7 +61,7 @@ fun Boards() {
             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             items(board.keys, key = { it.id }) { k ->
-                KeyTile(k, instances.find { it.url == k.instance }, edit, compact = board.columns > 3, onClick = { if (edit) key = k else hub.press(k) }, onLongClick = { key = k })
+                KeyTile(k, instances.find { it.url == k.instance }, edit, compact = board.columns > 3, onClick = { if (edit) key = k else if (k.kind == Kind.Restart) restart = k.instance else hub.press(k) }, onLongClick = { key = k })
             }
             if (edit || board.keys.isEmpty()) item {
                 val shape = RoundedCornerShape(20.dp)
@@ -76,6 +77,7 @@ fun Boards() {
         }
     }
     key?.let { KeyEditor(it, board, instances) { key = null } }
+    restart?.let { RestartDialog(it) { restart = null } }
     if (options) BoardOptions(board, boards.size > 1, onNew = { sel = boards.size }) { options = false }
 }
 
