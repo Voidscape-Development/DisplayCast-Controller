@@ -425,6 +425,19 @@ fun EditDialog(i: Instance, onClose: () -> Unit) {
     )
 }
 
+/** Asks before force restarting an instance's PC, from its settings or a board key. */
+@Composable
+fun RestartDialog(url: String, onClose: () -> Unit) {
+    val hub = LocalHub.current
+    AlertDialog(
+        onClose,
+        title = { Text("Force restart ${hub.name(url)}?") },
+        text = { Text("Everything open on the PC closes without saving.") },
+        confirmButton = { TextButton({ hub.act(url, "restart"); onClose() }) { Text("Restart", color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton(onClose) { Text("Cancel") } },
+    )
+}
+
 // App settings
 
 @Composable
@@ -488,4 +501,5 @@ fun iconFor(k: Key) = keyIcons[k.icon] ?: when (k.kind) {
     Kind.Mute -> Icons.Default.VolumeUp
     Kind.Preset -> Icons.Default.PlayArrow
     Kind.Identify -> Icons.Default.Info
+    Kind.Restart -> Icons.Default.RestartAlt
 }

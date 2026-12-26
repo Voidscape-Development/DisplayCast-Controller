@@ -64,6 +64,7 @@ const val ALL = "*"
 @Serializable enum class Kind(val title: String, val onDisplay: Boolean = true) {
     Toggle("Show / hide display"), Show("Show display"), Hide("Hide display"), Route("Route source"),
     Layout("Set layout"), Mute("Mute / unmute"), Preset("Recall preset", false), Identify("Identify displays", false),
+    Restart("Restart PC", false),
 }
 
 /** A board key: one action on one instance, with its own look. */
@@ -117,6 +118,7 @@ fun describe(k: Key): String {
         Kind.Mute -> "Mute $scr"
         Kind.Preset -> k.preset.ifEmpty { "Preset" }
         Kind.Identify -> "Identify"
+        Kind.Restart -> "Restart PC"
     }
 }
 

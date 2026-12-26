@@ -10,9 +10,9 @@ tablet, with boards of your own keys for the actions you use most.
 - **Full control of each display**: show/hide, layout, the source in each slot (with thumbnails and signal), slot labels,
   fit/fill, audio slot, output device, volume and mute, source labels and show on startup. Show all, hide all, identify.
 - **Admin**: presets (apply, save, delete, export and import), the schedule, custom layouts drawn on the phone, the
-  instance's settings (name, port, password, discovery) and *Run at Windows startup*.
+  instance's settings (name, port, password, discovery), *Run at Windows startup* and a force restart of its PC.
 - **Boards**: grids of keys, each for any instance: show/hide a display (or all), route a source to a slot, set a
-  layout, mute, recall a preset, or identify. Each key has its own label, color and icon, and lights up while its target is
+  layout, mute, recall a preset, identify, or force restart the PC (after confirming). Each key has its own label, color and icon, and lights up while its target is
   in the state it sets. Several boards, 2–6 keys per row, exported and imported as a file.
 - **Appearance**: system, dark or light theme, accent color or wallpaper colors (Android 12+), thumbnails on or off,
   vibrate on key press, keep the screen on.
